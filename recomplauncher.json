@@ -1,0 +1,17 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Rock n' Roll Racing",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Mega Drive ROM of Rock n' Roll Racing (USA).",
+      "formats": [{ "type": "file", "extensions": ["md", "gen", "bin"] }],
+      "dumps": [{ "name": "USA", "size": 1048576, "crc32": "6abab577" }]
+    }
+  ],
+  "start": {
+    "program": ["rrr.exe", "rrr"],
+    "args": ["--rom", "{input:game}"]
+  }
+}

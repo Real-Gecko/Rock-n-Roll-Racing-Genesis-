@@ -1,0 +1,14 @@
+.*
+!.github
+!.gitignore
+build
+disasm
+docs
+rom
+tools
+*.gen
+rrr
+rnrr
+rrr.exe
+data
+*.dll
