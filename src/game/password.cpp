@@ -4,6 +4,8 @@
 
 #include "../host.hpp"
 
+#include <rl_achievements.h>
+
 namespace game {
 
 // --- the 64-bit shift register at 0x773C (4 words, 0x773C on top) --------
@@ -341,7 +343,25 @@ static void Edit(U8 pos, U8 grid, U16 done) { // 0x8A76
     done = G8(0x398C);
 }
 
+// Port: a typed key as the pad would do it for player p: a character
+// picks its grid cell and presses A there; Enter presses A on END.
+static void TypedKey(int p) {
+    char c = host::typed();
+    if (!c) return;
+    U8 grid = G8(p ? 0x398B : 0x3989);
+    if (c == '<') G8(0x3959) = 1;
+    else if (c == '>') G8(0x395A) = 1;
+    else if (c == '\r') grid = 0x27;
+    else
+        for (int i = 0; i < 0x20; i++)
+            if (md::rd8(0x93D8 + i) == uint8_t(c)) grid = uint8_t(i);
+    if (c != '<' && c != '>') G8(0x394E) = 1;
+}
+
 static void PasswordInput() { // 0x8A28
+    // Port: the keyboard types for player 1, then for player 2.
+    int typist = G16(0x3992) ? 1 : 0;
+    if (G8(0x3937) == typist) TypedKey(typist);
     if (!G8(0x3937)) {
         if (!G16(0x3992)) Edit(G8(0x3988), G8(0x3989), G16(0x3992));
     } else if (G16(0x398E) && !G16(0x3996)) {
@@ -389,18 +409,29 @@ void PasswordScreen() { // 0x88DC
         vbl_mode = 8;
         FadeIn();
         ClearMenuKeys();
+        host::text_input(true);
         do {
             Cursors();
             RequestSpriteDma();
             while (G8(0x3915)) host::frame();
+            if (host::escape()) { // port: back to the title menu
+                host::text_input(false);
+                PlaySfx2();
+                vbl_mode = 0;
+                FadeOut();
+                throw BackToTitle{};
+            }
             PasswordInput();
             for (int off : {0x394E, 0x3952, 0x3951, 0x3953, 0x3954, 0x395A, 0x3959}) G8(off) = 0;
         } while (!G16(0x3992) || !G16(0x3996));
+        host::text_input(false);
         LoadPassword1();
         if (G16(0x398E)) LoadPassword2();
         vbl_mode = 0;
         FadeOut();
     } catch (SecretEnding&) {
+        host::text_input(false);
+        rl_ach_event("secret_password"); // port: RecompLauncher's achievement
         DivisionEnd(); // 0x13286 (jumped to)
     }
 }

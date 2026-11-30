@@ -421,6 +421,13 @@ void FlightScene() { // 0x13F60
 void Flight() { // 0x13F54
     if (G8(0x395F)) return;
     Champion();
+    if (int8_t(G8(0x3904)) >= 0) {
+        // Port: the game completed on Warrior unlocks Olaf (not the secret
+        // password's ending, Olaf the champion), before the ending, which
+        // can be skipped from here on.
+        if (G8(0x390F) == 2 && G8(0x3904) != 6) UnlockOlaf();
+        ending_skippable = true;
+    }
     FlightScene();
 }
 
@@ -842,8 +849,23 @@ void DemoRaces() { // 0x14D14
 
 } // namespace
 
+bool ending_skippable = false;
+
+// Port: a fresh A or Start (either pad) during the ending goes to the title.
+void EndingSkip() {
+    static uint16_t last = 0;
+    uint16_t b = uint16_t((host::pad(0) | host::pad(1)) & 0xC0);
+    bool fresh = b & ~last;
+    last = b;
+    if (!ending_skippable || !fresh) return;
+    ending_skippable = false;
+    SfxCommand(0xFF); // the effects stopped (the reset leaves the sound driver running)
+    throw ConsoleReset{};
+}
+
 // The champion's ending; on the easiest level only the texts.
 void Ending() { // 0x14CE4
+    ending_skippable = true;
     if (!G8(0x390F)) return EndingText();
     SpaceOut();
     StageRise();

@@ -49,6 +49,15 @@ void PrintString(uint16_t id, int col, int row) { // 0x3652
     ring_write = i;
 }
 
+// Port: an ASCII string, as PrintString does it.
+void PrintText(const char* s, int col, int row) {
+    uint16_t i = ring_write;
+    RingPutWord(i, CellAddr(col, row));
+    for (; *s; s++) RingPutChar(i, uint8_t(*s));
+    RingPutChar(i, 0xFF);
+    ring_write = i;
+}
+
 void PrintHexDigit(uint16_t v, int col, int row) { // 0x3522
     PutChar(uint16_t(v < 10 ? v + 0x30 : v - 10 + 0x41), col, row);
 }

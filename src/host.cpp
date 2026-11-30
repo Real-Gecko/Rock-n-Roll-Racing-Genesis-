@@ -6,8 +6,10 @@
 #include "md/mem.hpp"
 
 #include <SDL3/SDL.h>
+#include <rl_achievements.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -29,9 +31,13 @@ static SDL_Gamepad* gamepads[2] = {};
 static int cw = 0, ch = 0; // the picture (canvas) size
 static std::vector<uint32_t> pixels;
 static uint64_t next_tick = 0;
-static uint8_t plan_held[2] = {};
+static uint16_t plan_held[2] = {};
+static bool typing = false;
+static bool enter_used = false; // Enter typed: not Start until released
+static std::string typed_keys;
+static bool esc_pressed = false;
 
-enum : uint8_t { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, B = 16, C = 32, A = 64, START = 128 };
+enum : uint16_t { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, B = 16, C = 32, A = 64, START = 128, X = 256 };
 
 struct PlanStep {
     std::string cmd, arg;
@@ -39,10 +45,10 @@ struct PlanStep {
 static std::multimap<uint32_t, PlanStep> plan;
 
 // "P1 Up" etc.: player index and button bit.
-static bool plan_button(const std::string& name, int* player, uint8_t* bit) {
-    static const std::map<std::string, uint8_t> names = {
+static bool plan_button(const std::string& name, int* player, uint16_t* bit) {
+    static const std::map<std::string, uint16_t> names = {
         {"Up", UP}, {"Down", DOWN}, {"Left", LEFT}, {"Right", RIGHT},
-        {"A", A},   {"B", B},       {"C", C},       {"Start", START},
+        {"A", A},   {"B", B},       {"C", C},       {"Start", START}, {"X", X},
     };
     if (name.size() < 4 || name[0] != 'P' || (name[1] != '1' && name[1] != '2')) return false;
     auto it = names.find(name.substr(3));
@@ -81,10 +87,10 @@ static void run_plan(bool snaps) {
     for (auto it = range.first; it != range.second; ++it) {
         const PlanStep& s = it->second;
         int p;
-        uint8_t bit;
+        uint16_t bit;
         if ((s.cmd == "snap") != snaps) continue;
         if (s.cmd == "press" && plan_button(s.arg, &p, &bit)) plan_held[p] |= bit;
-        else if (s.cmd == "release" && plan_button(s.arg, &p, &bit)) plan_held[p] &= uint8_t(~bit);
+        else if (s.cmd == "release" && plan_button(s.arg, &p, &bit)) plan_held[p] &= uint16_t(~bit);
         else if (s.cmd == "snap") save_snap(s.arg);
         else if (s.cmd == "ram") {
             std::ofstream f(s.arg, std::ios::binary);
@@ -99,7 +105,11 @@ static void run_plan(bool snaps) {
         } else if (s.cmd == "w16") {
             unsigned a, v;
             if (std::sscanf(s.arg.c_str(), "%x %x", &a, &v) == 2) md::wr16(a, uint16_t(v));
-        } else if (s.cmd == "exit") quit();
+        } else if (s.cmd == "type") { // | = Enter
+            for (char c : s.arg) typed_keys += c == '|' ? '\r' : c;
+        } else if (s.cmd == "esc") esc_pressed = true;
+        else if (s.cmd == "split") display::race.side = !display::race.side;
+        else if (s.cmd == "exit") quit();
     }
 }
 
@@ -143,6 +153,7 @@ static bool load_data() {
 
 bool init(const Options& o) {
     opt = o;
+    if (!opt.headless && opt.saves.empty()) opt.saves = std::string(SDL_GetBasePath()) + "saves/";
     if (!opt.plan.empty()) {
         std::ifstream pf(opt.plan);
         std::string line;
@@ -165,28 +176,44 @@ bool init(const Options& o) {
             return false;
         }
         SDL_SetRenderVSync(renderer, 1);
+        SDL_HideCursor();
     }
     if (!load_data()) return false;
     md::unpacked = assets::unpacked;
     audio::init(!opt.headless, opt.headless ? opt.wav : std::string());
     display::reset();
+    rl_ach_init("", nullptr, nullptr); // RecompLauncher's achievements: code events only
     next_tick = SDL_GetTicksNS();
     return true;
 }
 
 void set_vblank_handler(void (*handler)()) { vblank_handler = handler; }
 
-static uint8_t key_buttons() {
+static uint16_t key_buttons() {
     const bool* k = SDL_GetKeyboardState(nullptr);
-    uint8_t b = 0;
-    if (k[SDL_SCANCODE_W]) b |= UP;
-    if (k[SDL_SCANCODE_S]) b |= DOWN;
-    if (k[SDL_SCANCODE_A]) b |= LEFT;
-    if (k[SDL_SCANCODE_D]) b |= RIGHT;
+    uint16_t b = 0;
+    if (!typing) {
+        if (k[SDL_SCANCODE_W] || k[SDL_SCANCODE_UP]) b |= UP;
+        if (k[SDL_SCANCODE_S] || k[SDL_SCANCODE_DOWN]) b |= DOWN;
+        if (k[SDL_SCANCODE_A] || k[SDL_SCANCODE_LEFT]) b |= LEFT;
+        if (k[SDL_SCANCODE_D] || k[SDL_SCANCODE_RIGHT]) b |= RIGHT;
+        bool enter = k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER];
+        if (!enter) enter_used = false;
+        if (enter && !enter_used && !(SDL_GetModState() & SDL_KMOD_ALT)) b |= START;
+    }
     if (k[SDL_SCANCODE_KP_1]) b |= A;
     if (k[SDL_SCANCODE_KP_2]) b |= B;
     if (k[SDL_SCANCODE_KP_3]) b |= C;
     if (k[SDL_SCANCODE_SPACE]) b |= START;
+    // The race: W also accelerates, left Shift fires the third item (as a
+    // quick second tap of B), the mouse buttons fire (A) and drop (C).
+    if (display::race.on) {
+        if (k[SDL_SCANCODE_W]) b |= B;
+        if (k[SDL_SCANCODE_LSHIFT]) b |= X;
+        SDL_MouseButtonFlags m = SDL_GetMouseState(nullptr, nullptr);
+        if (m & SDL_BUTTON_LMASK) b |= A;
+        if (m & SDL_BUTTON_RMASK) b |= C;
+    }
     return b;
 }
 
@@ -204,14 +231,37 @@ static uint8_t pad_buttons(SDL_Gamepad* g) {
     if (btn(SDL_GAMEPAD_BUTTON_WEST)) b |= A;
     if (btn(SDL_GAMEPAD_BUTTON_SOUTH)) b |= B;
     if (btn(SDL_GAMEPAD_BUTTON_EAST)) b |= C;
+    if (btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) b |= X;
     return b;
 }
 
-uint8_t pad(int player) {
-    uint8_t b = plan_held[player & 1];
+uint16_t pad(int player) {
+    uint16_t b = plan_held[player & 1];
     if (opt.headless) return b;
     if (player == 0) b |= key_buttons();
-    return uint8_t(b | pad_buttons(gamepads[player & 1]));
+    return uint16_t(b | pad_buttons(gamepads[player & 1]));
+}
+
+void text_input(bool on) {
+    typing = on;
+    enter_used = true;
+    typed_keys.clear();
+    if (!window) return;
+    if (on) SDL_StartTextInput(window);
+    else SDL_StopTextInput(window);
+}
+
+bool escape() {
+    bool e = esc_pressed;
+    esc_pressed = false;
+    return e;
+}
+
+char typed() {
+    if (typed_keys.empty()) return 0;
+    char c = typed_keys[0];
+    typed_keys.erase(0, 1);
+    return c;
 }
 
 // The canvas: --size, or 448 lines as wide as the window's shape (at
@@ -263,6 +313,7 @@ void frame() {
     run_plan(true);
     frame_count++;
     audio::frame();
+    rl_ach_frame();
     if (opt.headless) return;
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -270,6 +321,19 @@ void frame() {
         if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) wait_for_focus();
         if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT) && !e.key.repeat)
             SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+        else if (typing && e.type == SDL_EVENT_KEY_DOWN) {
+            if (e.key.key == SDLK_LEFT || e.key.key == SDLK_BACKSPACE) typed_keys += '<';
+            if (e.key.key == SDLK_RIGHT) typed_keys += '>';
+            if ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) && !e.key.repeat) typed_keys += '\r';
+        }
+        if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE && !e.key.repeat) esc_pressed = true;
+        // Tab / Select: the split screen's views side by side or one above the other.
+        if (display::race.on && ((e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_TAB && !e.key.repeat) ||
+                                 (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK)))
+            display::race.side = !display::race.side;
+        if (typing && e.type == SDL_EVENT_TEXT_INPUT)
+            for (const char* t = e.text.text; *t; t++)
+                if (std::isalnum(uint8_t(*t)) || *t == '!') typed_keys += char(std::toupper(uint8_t(*t)));
         if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
             for (auto& g : gamepads)
                 if (!g) {

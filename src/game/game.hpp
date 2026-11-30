@@ -133,6 +133,31 @@ void StorePlayer(int p);
 void FetchPlayer(int p);
 void SelectPlayer(int p);
 void ScreenSeq(int mode);
+// Port: thrown by Esc on the password screen and the driver selection;
+// Reset goes back to the title menu.
+struct BackToTitle {};
+
+// --- saves.cpp (port addition) ---------------------------------------------
+// Slot 0 the autosave, 1-3 saved from the options.
+constexpr int kSaveSlots = 4;
+struct SaveSummary {
+    uint8_t battle, players, planet, division, race;
+    uint32_t money; // BCD
+};
+void SaveGame(int slot);
+bool SaveInfo(int slot, SaveSummary& s);
+// Restores the slot and throws GameLoaded (caught by Reset: on at the hub);
+// returns when the slot cannot be read.
+void LoadGame(int slot);
+struct GameLoaded {};
+// Olaf in the driver selection, unlocked by completing the game on Warrior.
+bool OlafUnlocked();
+void UnlockOlaf();
+// The planet whose division B was won throughout (-1 none), for the
+// planet achievements; kept in the saves.
+extern int division_b_won;
+// The saves screen (from the hub's options; load_only from the title).
+void SavesScreen(bool load_only);
 
 // --- hub.cpp, shop.cpp, picker.cpp, options.cpp ---------------------------
 void Hub();
@@ -155,6 +180,7 @@ void PayMoney(uint32_t v);
 void AddMoney(uint32_t v);
 bool CanAfford(uint32_t v);
 void Options();
+void OptionsPicture();
 void TitleVBlank();
 void EquipShop();
 void EquipVBlank();
@@ -164,10 +190,12 @@ void PasswordVBlank();
 void RaceResults();
 void ResultsVBlank();
 void OptionsVBlank();
+void SavesVBlank();
 
 // --- text.cpp --------------------------------------------------------------
 void PutChar(uint16_t c, int col, int row);
 void PrintString(uint16_t id, int col, int row);
+void PrintText(const char* s, int col, int row);
 void PrintHexDigit(uint16_t v, int col, int row);
 void PrintDecimal2(uint16_t v, int col, int row);
 void PrintDecimal(uint16_t v, int col, int row);
@@ -294,6 +322,11 @@ void Flight();
 void FlightScene();
 void FlightVBlank();
 void Ending();
+// Port: during the ending (on from the champion's flight, or Ending() on the
+// easiest level), EndingSkip (each VBlank) takes
+// a fresh A or Start to the title.
+extern bool ending_skippable;
+void EndingSkip();
 void DemoRace(uint8_t track, uint8_t planet);
 void EndingVBlank();  // 0x12FE0
 void Announcer();

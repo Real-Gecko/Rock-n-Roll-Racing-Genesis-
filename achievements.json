@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "game": "rock-n-roll-racing-genesis",
+  "source": "events",
+  "versions": ">=1.0",
+  "achievements": [
+    {"id": 1, "title": "Path to Valhalla", "description": "Complete the game on Warrior and unlock Olaf", "points": 50, "type": "win", "event": "olaf_unlocked"},
+    {"id": 2, "title": "Loki's Trickery", "description": "Trust the trickster: the right words open the last door", "points": 10, "event": "secret_password"},
+    {"id": 3, "title": "Chemical Warfare", "description": "Win every race of both divisions on Chem VI", "points": 10, "event": "dominate_chem_vi"},
+    {"id": 4, "title": "Creeping Death", "description": "Win every race of both divisions on Drakonis", "points": 15, "event": "dominate_drakonis"},
+    {"id": 5, "title": "Black Water", "description": "Win every race of both divisions on Bogmire", "points": 20, "event": "dominate_bogmire"},
+    {"id": 6, "title": "Desert Plains", "description": "Win every race of both divisions on New Mojave", "points": 25, "event": "dominate_new_mojave"},
+    {"id": 7, "title": "Cold as Ice", "description": "Win every race of both divisions on Nho", "points": 30, "event": "dominate_nho"},
+    {"id": 8, "title": "Highway to Hell", "description": "Win every race of both divisions on Inferno", "points": 50, "event": "dominate_inferno"}
+  ]
+}

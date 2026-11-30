@@ -227,10 +227,12 @@ void scaled(uint32_t* out, int w, int h) {
 }
 
 // One race view: the original screen's lines [top, bottom) at 1x into the
-// canvas rows [oy, oy + vh), centred; both planes from the maps, then the
-// view's sprites (no line limits), the HUD at the view's corners.
-void race_view(uint32_t* out, int w, const uint32_t* cmap, const Race::View& v, int top, int bottom, int oy,
-               int vh) {
+// canvas (rows pitch apart) rectangle at (ox, oy) of w x vh, centred; both
+// planes from the maps, then the view's sprites (no line limits), the HUD at
+// the view's corners.
+void race_view(uint32_t* out, int pitch, const uint32_t* cmap, const Race::View& v, const uint8_t* sat, int top,
+               int bottom, int ox, int oy, int w, int vh) {
+    auto rd16 = [sat](int a) { return uint16_t(sat[a] << 8 | sat[a + 1]); };
     int ex = (w - 320) / 2, ey = (vh - (bottom - top)) / 2;
     std::vector<uint8_t> a(size_t(w) * vh), b(size_t(w) * vh), s(size_t(w) * vh, 0);
     for (int layer = 0; layer < 2; layer++) {
@@ -251,10 +253,10 @@ void race_view(uint32_t* out, int w, const uint32_t* cmap, const Race::View& v, 
     // Sprites in link order; the first opaque pixel wins. y or x 1: parked.
     int link = 0, count = 0;
     do {
-        uint32_t base = v.sat + uint32_t(link) * 8;
-        uint16_t ry = md::rd16(base), rx = md::rd16(base + 6);
-        int size = md::rd8(base + 2), next = md::rd8(base + 3) & 0x7F;
-        uint16_t e = md::rd16(base + 4);
+        int base = link * 8;
+        uint16_t ry = rd16(base), rx = rd16(base + 6);
+        int size = sat[base + 2], next = sat[base + 3] & 0x7F;
+        uint16_t e = rd16(base + 4);
         int sw = ((size >> 2) & 3) + 1, sh = (size & 3) + 1;
         if (ry > 1 && rx > 1) {
             int y0 = int16_t(ry) - 128 - top + ey, x0 = int16_t(rx) - 128 + ex;
@@ -278,30 +280,118 @@ void race_view(uint32_t* out, int w, const uint32_t* cmap, const Race::View& v, 
         }
         link = next;
     } while (link && ++count < 80);
-    uint32_t* o = out + size_t(oy) * w;
     for (int i = 0; i < w * vh; i++) {
         int c = cfg.backdrop & 63;
         int layers[3] = {b[i], a[i], s[i]};
         for (int pri = 0; pri < 2; pri++)
             for (int l : layers)
                 if ((l & 63) && ((l >> 6) & 1) == pri) c = l & 63;
-        o[i] = cmap[c];
+        out[size_t(oy + i / w) * pitch + ox + i % w] = cmap[c];
+    }
+}
+
+// The last two race game frames; renders since the newest, renders between them.
+struct Snap {
+    Race r;
+    uint8_t sat[2][80 * 8];
+};
+Snap snap[2];
+int snaps = 0, since = 0, period = 3;
+
+// Larger steps (a respawn, a reused slot, the camera jumping) are not
+// interpolated.
+constexpr int kMaxStep = 48;
+
+int lerp(int a, int b, float t) { return a + int(float(b - a) * t + (b > a ? 0.5f : -0.5f)); }
+
+bool near(int dx, int dy) { return std::abs(dx) <= kMaxStep && std::abs(dy) <= kMaxStep; }
+
+uint16_t word(const uint8_t* p) { return uint16_t(p[0] << 8 | p[1]); }
+
+void set_word(uint8_t* p, int v) {
+    p[0] = uint8_t(v >> 8);
+    p[1] = uint8_t(v);
+}
+
+// View vi between the snapshots at t (0 the previous, 1 the newest): the
+// camera, the cars' sprites by their cars' moves, the other sprites by
+// their slots' (the HUD stays).
+void tween(int vi, float t, Race::View& v, uint8_t* sat) {
+    const Snap &a = snap[0], &b = snap[1];
+    const Race::View &va = a.r.view[vi], &vb = b.r.view[vi];
+    v = vb;
+    std::memcpy(sat, b.sat[vi], sizeof b.sat[vi]);
+    if (near(vb.cam_x - va.cam_x, vb.cam_y - va.cam_y)) {
+        v.cam_x = lerp(va.cam_x, vb.cam_x, t);
+        v.cam_y = lerp(va.cam_y, vb.cam_y, t);
+    }
+    for (int i = 0; i < 80; i++) {
+        if (i >= b.r.hud_first && i <= b.r.hud_last) continue;
+        uint8_t* s = sat + i * 8;
+        int y = int16_t(word(s)), x = int16_t(word(s + 6));
+        if (y <= 1 || x <= 1) continue;
+        int from = i, dx = 0, dy = 0;
+        bool car = false;
+        for (int c = 0; c < 4; c++)
+            if (i >= b.r.car_slot[c] && i < b.r.car_slot[c] + 4) {
+                from = a.r.car_slot[c] + i - b.r.car_slot[c];
+                dx = vb.car_x[c] - va.car_x[c];
+                dy = vb.car_y[c] - va.car_y[c];
+                car = true;
+            }
+        if (from < 0 || from >= 80) continue;
+        const uint8_t* p = a.sat[vi] + from * 8;
+        int py = int16_t(word(p)), px = int16_t(word(p + 6));
+        if (py <= 1 || px <= 1) continue;
+        if (!car) {
+            dx = x - px;
+            dy = y - py;
+        }
+        if (!near(dx, dy)) continue;
+        set_word(s, lerp(y - dy, y, t));
+        set_word(s + 6, lerp(x - dx, x, t));
     }
 }
 
 } // namespace
 
+void race_snapshot() {
+    snap[0] = snap[1];
+    snap[1].r = race;
+    for (int v = 0; v < 2; v++)
+        for (int i = 0; i < 80 * 8; i++) snap[1].sat[v][i] = md::rd8(race.view[v].sat + uint32_t(i));
+    period = since;
+    since = 0;
+    snaps = period >= 1 && period <= 4 ? std::min(snaps + 1, 2) : 1;
+}
+
 void render(uint32_t* out, int w, int h) {
-    race.ex = (w - 320) / 2;
-    race.ey = race.views == 2 ? (h / 2 - race.split) / 2 : (h - H) / 2;
+    int step = since++;
+    bool side = race.views == 2 && race.side && !(w == 320 && h == H);
+    race.ex = ((side ? w / 2 : w) - 320) / 2;
+    race.ey = race.views == 2 ? ((side ? h : h / 2) - race.split) / 2 : (h - H) / 2;
     if (!race.on || !cfg.enabled || !race.cell || (w == 320 && h == H)) return scaled(out, w, h);
     uint32_t cmap[64];
     for (int i = 0; i < 64; i++) cmap[i] = color(cram[i]);
-    if (race.views == 2) {
-        race_view(out, w, cmap, race.view[0], 0, race.split, 0, h / 2);
-        race_view(out, w, cmap, race.view[1], race.split, H, h / 2, h - h / 2);
+    // Between the last two game frames while they come in step; else as is.
+    Race::View v[2];
+    uint8_t sat[2][80 * 8];
+    for (int i = 0; i < race.views; i++) {
+        if (snaps == 2 && step < period) {
+            tween(i, float(step + 1) / float(period), v[i], sat[i]);
+        } else {
+            v[i] = race.view[i];
+            for (int k = 0; k < 80 * 8; k++) sat[i][k] = md::rd8(race.view[i].sat + uint32_t(k));
+        }
+    }
+    if (side) {
+        race_view(out, w, cmap, v[0], sat[0], 0, race.split, 0, 0, w / 2, h);
+        race_view(out, w, cmap, v[1], sat[1], race.split, H, w / 2, 0, w - w / 2, h);
+    } else if (race.views == 2) {
+        race_view(out, w, cmap, v[0], sat[0], 0, race.split, 0, 0, w, h / 2);
+        race_view(out, w, cmap, v[1], sat[1], race.split, H, 0, h / 2, w, h - h / 2);
     } else {
-        race_view(out, w, cmap, race.view[0], 0, H, 0, h);
+        race_view(out, w, cmap, v[0], sat[0], 0, H, 0, 0, w, h);
     }
 }
 

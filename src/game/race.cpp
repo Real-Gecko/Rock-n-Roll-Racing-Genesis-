@@ -187,6 +187,13 @@ static void ViewTop() { // 0xB6A2
     display::race.split = 0x6E + 1;
     display::race.view[0] = {int16_t(-G16(0x3AAC)), int16_t(G16(0x3AAE)), GA(0x42B2)};
     display::race.view[1] = {int16_t(-G16(0x3AB0)), int16_t(G16(0x3AB2) - 0x71), GA(0x47B2)};
+    for (int c = 0; c < 4; c++) {
+        display::race.view[0].car_x[c] = int16_t(G16(0x4DF8 + c * 2));
+        display::race.view[0].car_y[c] = int16_t(G16(0x4E00 + c * 2));
+        display::race.view[1].car_x[c] = int16_t(G16(0x4E08 + c * 2));
+        display::race.view[1].car_y[c] = int16_t(G16(0x4E10 + c * 2));
+        display::race.car_slot[c] = 47 + G8(0x4E24 + c); // CarSprites: from 0x4430 (slot 47)
+    }
     display::race.cell = MapCell;
     display::race.hud_first = 4;
     display::race.hud_split = 18;
@@ -247,6 +254,7 @@ void RaceVBlank3() { // 0xB68A
     CarTilesUpload();
     UploadPalette();
     TileWrites();
+    display::race_snapshot();
 }
 
 void PauseVBlank() { // 0xB6FA

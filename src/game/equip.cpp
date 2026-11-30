@@ -290,6 +290,7 @@ void EquipShop() { // 0x79C8
         }
         RequestSpriteDma();
         while (G8(0x3915)) host::frame();
+        if (host::escape()) G8(0x531F) = 0, G8(0x394E) = 1; // port: Esc = EXIT
         if (!G8(0x394E)) continue;
         G8(0x394E) = 0;
         if (G8(0x531F)) {

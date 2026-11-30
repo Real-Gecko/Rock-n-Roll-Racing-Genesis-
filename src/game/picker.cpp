@@ -99,8 +99,9 @@ static void PickerInput() { // 0x6F5C
         }
         return;
     }
-    // Drivers: 0-5, 6 (Olaf) with the code; the second player skips the
-    // first one's.
+    // Drivers: 0-5, 6 (Olaf) with the code (port: or unlocked); the second
+    // player skips the first one's.
+    bool olaf = G16(0x3A20) || OlafUnlocked();
     if (G8(0x3952)) {
         uint8_t d = uint8_t(G8(0x531F) + 1);
         for (;;) {
@@ -109,7 +110,7 @@ static void PickerInput() { // 0x6F5C
                 d++;
                 continue;
             }
-            if (d == 6 && !G16(0x3A20)) {
+            if (d == 6 && !olaf) {
                 d = 0;
                 continue;
             }
@@ -125,7 +126,7 @@ static void PickerInput() { // 0x6F5C
     if (G8(0x3951)) {
         uint8_t d = uint8_t(G8(0x531F) - 1);
         for (;;) {
-            if (d == 0xFF) d = G16(0x3A20) ? 6 : 5;
+            if (d == 0xFF) d = olaf ? 6 : 5;
             if (G8(0x3937) && d == G8(0x38FA)) {
                 d--;
                 continue;
@@ -312,17 +313,21 @@ static void PlanetMoved() { // 0x6DD4
 }
 
 static void PickerLoop(void (*moved)()) {
+    bool esc = false;
     for (;;) {
         Ship();
         ReadMenuKeys();
         moved();
         RequestSpriteDma();
         while (G8(0x3915)) host::frame();
-        if (G8(0x394E)) break;
+        esc = host::escape(); // port: Esc keeps the planet / back to the title menu
+        if (esc && G16(0x398E)) G8(0x531F) = G8(0x395E);
+        if (G8(0x394E) || esc) break;
     }
     PlaySfx2();
     FadeOut();
     PickerEnd();
+    if (esc && !G16(0x398E)) throw BackToTitle{};
 }
 
 void PickDriver() { // 0x6BC0

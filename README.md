@@ -64,18 +64,37 @@ The picture is 448 lines high and as wide as the window's shape; `--size W H`
 fixes it (`--size 320 224` gives the console's picture). It starts fullscreen;
 Alt+Enter toggles a window.
 
+## Saves
+
+The game is saved at the end of every race (AUTO), and from the hub's
+OPTIONS, SAVES, into three slots. SAVES on the title menu loads one.
+Saves go to `saves/` next to the executable.
+
+Completing the game on Warrior unlocks Olaf (The Lost Vikings) in the driver
+selection; the saves keep the unlock.
+
 ## Controls
 
-Keyboard: W A S D = d-pad, numpad 1 / 2 / 3 = A / B / C, Space =
-Start. Game controllers work through SDL (X / A / B = A / B / C).
+Keyboard: W A S D or the arrows = d-pad, numpad 1 / 2 / 3 = A / B / C,
+Space or Enter = Start, Esc = back (the screen's EXIT; from the password
+screen and the driver selection to the title menu). On the password screen
+just type the password: Left / Right / Backspace move along it, Enter
+confirms. In a race W also accelerates, left Shift fires the nitro or jump
+(as a quick second tap of B), the left mouse button fires and the right one
+drops (mines, spikes). Game controllers
+work through SDL (X / A / B = A / B / C, the left bumper the nitro or jump). In a two-player race Tab (Select
+on a controller) puts the two views side by side or one above the other.
 
 ## License
 
 The project has parts with different owners:
 
-- **Port code:** the files in `src/` outside `src/game/` and `src/ymfm/`, and the build files are under the [MIT License](https://opensource.org/license/mit).
+- **Port code:** the files in `src/` outside `src/game/`, `src/ymfm/` and `src/rl_achievements/`, and the build files are under the [MIT License](https://opensource.org/license/mit).
 - **Game code:** `src/game/` is translated from the original Rock n' Roll Racing and
   stays © its original owners (Blizzard Entertainment, Interplay).
 - **Game data:** not included; it is extracted from your own ROM and stays © its original owners.
 - **Libraries:** `src/ymfm/` is [ymfm](https://github.com/aaronsgiles/ymfm) by Aaron Giles
-  (BSD-3-Clause). The Windows release includes SDL3 (zlib license).
+  (BSD-3-Clause). `src/rl_achievements/` is the
+  [Recomp Achievements](https://github.com/elripalda/RecompAchievements) SDK (its own
+  license, in that folder, with rcheevos and cJSON under MIT). The Windows release
+  includes SDL3 (zlib license).

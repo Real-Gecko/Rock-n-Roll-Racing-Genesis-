@@ -66,16 +66,23 @@ struct Race {
     bool on = false;
     int views = 1;                     // 2: split screen, the bottom view from line `split`
     int split = 224;
+    bool side = true;                  // split screen: views side by side (else one above the other)
     struct View {
         int cam_x = 0, cam_y = 0;      // map pixel at the original screen's line 0, column 0
         uint32_t sat = 0;              // the view's sprite table in RAM
+        int car_x[4] = {}, car_y[4] = {}; // the cars' screen positions
     } view[2];
+    int car_slot[4] = {};              // each car's first of its 4 sprite slots
     uint16_t (*cell)(int layer, int cx, int cy) = nullptr; // plane entry at map cell (layer 0 A, 1 B)
     int hud_first = 0, hud_last = -1;  // the HUD's sprite slots: kept at the view's corners
     int hud_split = 0;                 // HUD slots from here: the bottom right
     int ex = 0, ey = 0;                // set by render: the extra pixels around a view
 };
 extern Race race;
+
+// A new race game frame is complete (race and its sprite tables): the
+// race view is drawn between the last two, a step per VBlank.
+void race_snapshot();
 
 // The picture for a w x h canvas (ARGB8888, pitch w): the screens at the
 // largest whole scale that fits, centred; the race view filling it.

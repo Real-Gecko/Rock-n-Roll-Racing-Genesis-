@@ -284,6 +284,7 @@ void CarShop(int new_season) { // 0x4CC0
             StoreMoney(pl);
             break;
         }
+        if (host::escape()) G8(0x531F) = 0, G8(0x394E) = 1; // port: Esc = EXIT
         if (!G8(0x394E)) continue;
         G8(0x394E) = 0;
         uint8_t sel = G8(0x531F);

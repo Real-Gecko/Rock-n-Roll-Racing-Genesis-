@@ -3,7 +3,10 @@
 // attract loop.
 #include "game.hpp"
 
+#include "../display.hpp"
 #include "../host.hpp"
+
+#include <cstring>
 
 namespace game {
 
@@ -91,15 +94,18 @@ static void ShowMenuCursor(int kind) { // 0x881A
         y = md::rd16(0x8872 + i * 2);
     } else {
         x = 0xB0;
-        y = md::rd16(0x8876 + i * 2);
+        y = i == 3 ? 0x138 : md::rd16(0x8876 + i * 2); // port: 3 the SAVES item
     }
     G16(0x42B2 + 6) = x;
     G16(0x42B2) = y;
 }
 
+// Port: Esc in the second and third menus: back to the one before.
+static bool menu_back = false;
+
 // A menu of the screen's text (picked with Up/Down): false on a choice,
 // true after 15 seconds without one.
-static bool MenuSelect(int first, int up, int down, uint8_t link, int kind) {
+static bool MenuSelect(int first, int up, int down, uint8_t link, int kind, bool esc = true) {
     G8(0x531F) = uint8_t(first);
     G8(0x42B5 + 0x88) = link;
     int t = 0x384;
@@ -114,6 +120,11 @@ static bool MenuSelect(int first, int up, int down, uint8_t link, int kind) {
         WaitSpriteDma();
         if (--t == 0) return true;
         MenuMoveSound();
+        if (host::escape() && esc) {
+            PlaySfx2();
+            menu_back = true;
+            return false;
+        }
         if (G8(0x394E)) {
             PlaySfx2();
             return false;
@@ -121,8 +132,47 @@ static bool MenuSelect(int first, int up, int down, uint8_t link, int kind) {
     }
 }
 
+// Port: a fourth line under the first menu, SAVES, made of its letters
+// (the menu picture: sprites 28-35, 128 x 64, tiles 0x480 on; lines 24
+// apart). Three 32 x 16 sprites (entries 37-39, tiles 0x680 on) linked
+// after entry 35 while the first menu shows.
+static void SavesItem(bool show) {
+    G8(0x42B5 + 35 * 8) = show ? 37 : 0;
+    if (!show) return;
+    auto src = [](int x, int y) {
+        int t = 0x480 + ((y >> 5) * 4 + (x >> 5)) * 0x10 + ((x & 31) >> 3) * 4 + ((y & 31) >> 3);
+        uint8_t b = display::vram[t * 32 + (y & 7) * 4 + ((x & 7) >> 1)];
+        return x & 1 ? b & 15 : b >> 4;
+    };
+    // Columns x..x+w of a line; the first column from row top (above it,
+    // the letter before's shadow: the S's lower curve reaches under V).
+    struct Letter {
+        int x, w, line, top;
+    };
+    static const Letter word[5] = {{21, 13, 2, 3}, {14, 15, 1, 0}, {0, 22, 2, 0}, {17, 13, 0, 0}, {21, 13, 2, 3}}; // S A V E S
+    std::memset(display::vram + 0x680 * 32, 0, 24 * 32);
+    int dx = 0;
+    for (const Letter& l : word) {
+        for (int x = 0; x < l.w; x++, dx++)
+            for (int y = 0; y < 16; y++) {
+                int c = x || y >= l.top ? src(l.x + x, l.line * 24 + y) : 0;
+                int t = 0x680 + (dx >> 5) * 8 + ((dx & 31) >> 3) * 2 + (y >> 3);
+                uint8_t& b = display::vram[t * 32 + (y & 7) * 4 + ((dx & 7) >> 1)];
+                b = dx & 1 ? uint8_t((b & 0xF0) | c) : uint8_t((b & 0x0F) | c << 4);
+            }
+    }
+    for (int i = 0; i < 3; i++) {
+        uint32_t e = GA(0x42B2) + (37 + i) * 8;
+        md::wr16(e, 0x140);
+        md::wr8(e + 2, 0xD);
+        md::wr8(e + 3, uint8_t(i < 2 ? 38 + i : 0));
+        md::wr16(e + 4, uint16_t(0x680 + i * 8));
+        md::wr16(e + 6, uint16_t(0xD0 + i * 0x20));
+    }
+}
+
 static bool MenuGame() { // 0x863C
-    if (MenuSelect(0, 2, 3, 0x1C, 0)) return true; // 0x86E8
+    if (MenuSelect(0, 3, 4, 0x1C, 0, false)) return true; // 0x86E8 (port: 4 items)
     switch (G8(0x531F)) {
     case 0: // new game
         G8(0x39D0) = 1;
@@ -132,6 +182,12 @@ static bool MenuGame() { // 0x863C
         G8(0x39D0) = 0;
         G8(0x39D1) = 0;
         break;
+    case 3: // port: the saved games, then the title again
+        vbl_mode = 0;
+        FadeOut();
+        SavesScreen(true);
+        attract = 0; // the title menu, not the logos
+        throw BackToTitle{};
     default: // the battle season
         G8(0x39D0) = 0;
         G8(0x39D1) = 1;
@@ -196,7 +252,18 @@ void TitleScreen() { // 0x8448
         FlushSpriteDma();
         FadeIn();
     }
-    if (!timeout) timeout = MenuGame() || MenuPlayers() || MenuDifficulty();
+    // Port: the menus in turn, Esc going back one.
+    for (int m = 0; !timeout && m < 3;) {
+        menu_back = false;
+        SavesItem(m == 0);
+        timeout = m == 0 ? MenuGame() : m == 1 ? MenuPlayers() : MenuDifficulty();
+        if (!menu_back) {
+            m++;
+            continue;
+        }
+        if (m == 2) ResToVram(0x32, G16(0x4CBA)); // the first menu's text again (0x86C2 replaced it)
+        m--;
+    }
     if (timeout) attract |= 1;
     else attract = 0;
     vbl_mode = 0;

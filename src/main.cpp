@@ -16,6 +16,7 @@ int main(int argc, char** argv) {
         else if (k == "--headless") o.headless = true;
         else if (k == "--wav") o.wav = next();
         else if (k == "--rom") o.rom = next();
+        else if (k == "--saves") o.saves = next() + "/";
         else if (k == "--size") {
             o.width = std::atoi(next().c_str());
             o.height = std::atoi(next().c_str());

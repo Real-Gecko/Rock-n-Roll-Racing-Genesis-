@@ -4,6 +4,8 @@
 #include "../display.hpp"
 #include "../host.hpp"
 
+#include <rl_achievements.h>
+
 namespace game {
 
 static void ClearRam() { // 0x17A4: all but the warm-start marker and the stack
@@ -71,6 +73,7 @@ void NextTitleMusic() { // 0x17D4
 
 void Reset() { // 0x210 -> 0x6C2 -> 0x1648
     host::set_vblank_handler(VBlank);
+    ending_skippable = false; // port: the easiest level's ending resets itself
     SoundInit();      // 0x12980
     ClearRam();
     InitHardware();
@@ -81,17 +84,35 @@ void Reset() { // 0x210 -> 0x6C2 -> 0x1648
     md::int_mask = 0;
     vbl_enabled = 1;  // 0x135C
     attract = 1;
+    // Port: a loaded game goes on at the hub; the game is saved at each
+    // race's end.
+    bool loaded = false;
     for (;;) {
-        ScreenSeq(0);
-        if (!attract) break;
-        SeedRandom(vbl_count);
-        AttractDemo();
-    }
-    SeedRandom(vbl_count);
-    ScreenSeq(1);
-    for (;;) {
-        ScreenSeq(2);
-        NextRace();
+        try {
+            // Port: Esc on the password screen or the driver selection, and
+            // leaving the saves screen, go back to the title menu.
+            while (!loaded) {
+                try {
+                    for (;;) {
+                        ScreenSeq(0);
+                        if (!attract) break;
+                        SeedRandom(vbl_count);
+                        AttractDemo();
+                    }
+                    SeedRandom(vbl_count);
+                    ScreenSeq(1);
+                    break;
+                } catch (BackToTitle&) {
+                }
+            }
+            for (;;) {
+                ScreenSeq(2);
+                NextRace();
+                SaveGame(0);
+            }
+        } catch (GameLoaded&) {
+            loaded = true;
+        }
     }
 }
 
@@ -101,6 +122,7 @@ void VBlank() {
     if (!vbl_enabled) return;
     VBlankMode(vbl_mode);
     ReadPads();
+    EndingSkip();
 }
 
 // After a race: the next track of the division, or the season end.
@@ -265,6 +287,7 @@ void ClearMenuKeys() { // 0x1F06
     for (int off : {0x3953, 0x3954, 0x3952, 0x3951, 0x3950, 0x394F, 0x3955, 0x3956, 0x3958, 0x3957, 0x395B, 0x3959,
                     0x395A, 0x394E})
         G8(off) = 0;
+    host::escape(); // port: Esc pressed before the screen does not count
 }
 
 void MenuMoveSound() { // 0x1F56
@@ -379,7 +402,10 @@ void CheckSequence(uint32_t seq) { // 0x1C90
     if (md::rd16(seq + i) == held) {
         i += 2;
         G16(0x3A1E) = uint16_t(i);
-        if (md::rd16(seq + i) == 0xFFFF) G16(0x3A20) = 1;
+        if (md::rd16(seq + i) == 0xFFFF) {
+            G16(0x3A20) = 1;
+            rl_ach_casual("cheats"); // port: RecompLauncher's achievements
+        }
         return;
     }
     i -= 2;

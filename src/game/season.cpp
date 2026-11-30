@@ -6,6 +6,10 @@
 #include "../display.hpp"
 #include "../host.hpp"
 
+#include <rl_achievements.h>
+
+#include <algorithm>
+
 namespace game {
 
 static void NextVBlank() { // the busy-waits on vbl_count changing
@@ -382,7 +386,8 @@ static void Qualified() { // 0x13086
     Flight();
     TextScreenLayout();
     NextDivision();
-    if (int8_t(G8(0x3904)) >= 0) Ending(); // 0x14CE4
+    if (int8_t(G8(0x3904)) < 0) return;
+    Ending(); // 0x14CE4
 }
 
 // "Advance" from the hub: with enough points (or the cheat) on to the
@@ -404,6 +409,7 @@ void AdvanceLevel() { // 0x12FE0
         }
         RequestSpriteDma();
         NextVBlank();
+        if (host::escape()) G8(0x531F) = 0, G8(0x394E) = 1; // port: Esc = EXIT
         if (!G8(0x394E)) continue;
         G8(0x394E) = 0;
         G8(0x394F) = 0;
@@ -423,9 +429,21 @@ void AdvanceLevel() { // 0x12FE0
     if (go) Qualified();
 }
 
+// Port: RecompLauncher's achievements: every race of a planet's both
+// divisions (B, then A) won.
+static void Dominated() {
+    static const char* const kEvents[6] = {"dominate_chem_vi", "dominate_drakonis", "dominate_bogmire",
+                                           "dominate_new_mojave", "dominate_nho", "dominate_inferno"};
+    int planet = G8(0x395E);
+    bool all = std::max(G8(0x3962), G8(0x3963)) == md::rd8(0x17F8 + planet) * 4;
+    if (G8(0x395F)) division_b_won = all ? planet : -1;
+    else if (all && division_b_won == planet) rl_ach_event(kEvents[planet]);
+}
+
 // The division's races done: qualified or not.
 void DivisionEnd() { // 0x13286
     if (G8(0x39D1)) return;
+    Dominated();
     SeasonScreen(1);
     G8(0x3937) = 0;
     vbl_mode = 0xE;

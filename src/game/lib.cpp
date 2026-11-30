@@ -19,12 +19,13 @@ void SetVdpMode2(uint16_t w) {
 // --- pads ------------------------------------------------------------------
 
 // A pad's state as 0xCF6 reads it: high word nonzero when present; buttons
-// active high: 15 Start, 14 A, 13 C, 12 B, 11 Right, 10 Left, 9 Down, 8 Up.
+// active high: 15 Start, 14 A, 13 C, 12 B, 11 Right, 10 Left, 9 Down, 8 Up,
+// 2 X (six-button pad).
 static uint32_t PadState(int player) {
-    uint8_t p = host::pad(player);
+    uint16_t p = host::pad(player);
     uint16_t b = uint16_t((p & 1 ? 0x100 : 0) | (p & 2 ? 0x200 : 0) | (p & 4 ? 0x400 : 0) | (p & 8 ? 0x800 : 0) |
                           (p & 16 ? 0x1000 : 0) | (p & 32 ? 0x2000 : 0) | (p & 64 ? 0x4000 : 0) |
-                          (p & 128 ? 0x8000 : 0));
+                          (p & 128 ? 0x8000 : 0) | (p & 256 ? 4 : 0));
     return 0x01000000u | b;
 }
 
@@ -520,6 +521,7 @@ void VBlankMode(uint16_t mode) {
     case 15: RaceVBlank3(); return;   // 0xB68A
     case 16: PauseVBlank(); return;   // 0xB6FA
     case 17: EndingVBlank(); return;  // 0x15600
+    case 18: SavesVBlank(); return;   // port: the saves screen
     default: untranslated(md::rd32(0x1576 + (mode >> 1) * 4));
     }
 }
