@@ -156,6 +156,9 @@ void UnlockOlaf();
 // The planet whose division B was won throughout (-1 none), for the
 // planet achievements; kept in the saves.
 extern int division_b_won;
+// The planets dominated this game (bit per planet), for Highway Star; kept in
+// the saves.
+extern int dominated;
 // The saves screen (from the hub's options; load_only from the title).
 void SavesScreen(bool load_only);
 

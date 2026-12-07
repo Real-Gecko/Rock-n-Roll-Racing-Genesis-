@@ -437,7 +437,11 @@ static void Dominated() {
     int planet = G8(0x395E);
     bool all = std::max(G8(0x3962), G8(0x3963)) == md::rd8(0x17F8 + planet) * 4;
     if (G8(0x395F)) division_b_won = all ? planet : -1;
-    else if (all && division_b_won == planet) rl_ach_event(kEvents[planet]);
+    else if (all && division_b_won == planet) {
+        rl_ach_event(kEvents[planet]);
+        dominated |= 1 << planet;
+        if (dominated == 0x3F) rl_ach_event("highway_star");
+    }
 }
 
 // The division's races done: qualified or not.

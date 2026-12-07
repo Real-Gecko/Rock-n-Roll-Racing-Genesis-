@@ -37,6 +37,7 @@ static bool ReadSlot(int slot, uint8_t* ram) {
 static int olaf = -1;
 
 int division_b_won = -1;
+int dominated = 0;
 
 static bool ReadOlaf(int slot) {
     if (host::opt.saves.empty()) return false;
@@ -55,6 +56,7 @@ void SaveGame(int slot) {
     f.write(reinterpret_cast<const char*>(md::ram), sizeof md::ram);
     f.put(unlocked);
     f.put(char(division_b_won));
+    f.put(char(dominated));
 }
 
 bool SaveInfo(int slot, SaveSummary& s) {
@@ -74,9 +76,10 @@ void LoadGame(int slot) {
     if (!ReadSlot(slot, md::ram)) return;
     if (ReadOlaf(slot)) olaf = 1;
     std::ifstream f(SlotPath(slot), std::ios::binary);
-    char c = -1;
-    f.seekg(8 + sizeof md::ram + 1) && f.get(c);
+    char c = -1, d = 0;
+    f.seekg(8 + sizeof md::ram + 1) && f.get(c) && f.get(d);
     division_b_won = int8_t(c);
+    dominated = uint8_t(d);
     rl_ach_save_loaded();
     throw GameLoaded{};
 }

@@ -492,6 +492,7 @@ static void NewGameDefaults() { // 0x1A9C
     G16(0x3968) = 0;
     G32(0x50DA) = 0x20000;
     G32(0x50DE) = 0x20000;
+    dominated = 0; // port: RecompLauncher's Highway Star
 }
 
 // The SEGA logo with its shine, then the Interplay and Blizzard logos.
